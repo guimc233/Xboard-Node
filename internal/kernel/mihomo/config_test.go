@@ -228,6 +228,35 @@ func TestBuildConfigKeepsPanelTLSMaterial(t *testing.T) {
 	}
 }
 
+// TestBuildConfigSkipsCertForRealityListener guards mihomo's rule that a
+// REALITY listener cannot also carry a TLS certificate ("security modes are
+// mutually exclusive: certificate, reality"). Injecting one leaves the port
+// unbound, which is how a REALITY node silently never listens.
+func TestBuildConfigSkipsCertForRealityListener(t *testing.T) {
+	spec := testSpec(model.MihomoUsersArrayUUID)
+	spec.Mihomo.Listeners[0]["reality-config"] = map[string]any{
+		"dest":        "www.apple.com:443",
+		"private-key": "reality-private-key",
+		"short-id":    []any{"0123456789abcdef"},
+	}
+	tls := kernel.TLSCert{CertPEM: []byte("CERT"), KeyPEM: []byte("KEY")}
+
+	doc, err := BuildConfig(spec, testUsers(), tls, Options{})
+	if err != nil {
+		t.Fatalf("BuildConfig: %v", err)
+	}
+	listener := doc["listeners"].([]map[string]any)[0]
+	if _, ok := listener["certificate"]; ok {
+		t.Errorf("REALITY listener must not receive a certificate: %#v", listener)
+	}
+	if _, ok := listener["private-key"]; ok {
+		t.Errorf("REALITY listener must not receive a private key: %#v", listener)
+	}
+	if _, ok := listener["reality-config"]; !ok {
+		t.Errorf("reality-config must be preserved: %#v", listener)
+	}
+}
+
 func TestBuildConfigExternalController(t *testing.T) {
 	opts := Options{ExternalController: "127.0.0.1:19090", Secret: "s3cret", LogLevel: "info", Kernel: config.KernelConfig{}}
 	doc, err := BuildConfig(testSpec(model.MihomoUsersMap), testUsers(), kernel.TLSCert{}, opts)

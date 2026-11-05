@@ -184,7 +184,10 @@ func buildListeners(spec *model.NodeSpec, credentials []userCredential, tls kern
 	for _, raw := range spec.Mihomo.Listeners {
 		listener := deepCopyMap(raw)
 
-		if tls.HasCert() && !hasTLSMaterial(listener) {
+		// A REALITY listener must not carry a certificate: mihomo rejects the
+		// combination with "security modes are mutually exclusive: certificate,
+		// reality", which leaves the port unbound.
+		if tls.HasCert() && !hasTLSMaterial(listener) && !hasRealityConfig(listener) {
 			listener["certificate"] = string(tls.CertPEM)
 			listener["private-key"] = string(tls.KeyPEM)
 		}
@@ -202,6 +205,20 @@ func hasTLSMaterial(listener map[string]any) bool {
 	cert, _ := listener["certificate"].(string)
 	key, _ := listener["private-key"].(string)
 	return cert != "" && key != ""
+}
+
+// hasRealityConfig reports whether the listener authenticates with REALITY.
+// Such a listener owns its own security mode and must never also receive a
+// certificate.
+func hasRealityConfig(listener map[string]any) bool {
+	raw, ok := listener["reality-config"]
+	if !ok || raw == nil {
+		return false
+	}
+	if m, ok := raw.(map[string]any); ok {
+		return len(m) > 0
+	}
+	return true
 }
 
 // shapeUsers renders the container mihomo expects for the inbound type.
