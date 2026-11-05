@@ -174,6 +174,31 @@ func TestLoadPEMFromStorage_RejectsMismatchedPair(t *testing.T) {
 	_ = filepath.Join(dir, "stub")
 }
 
+// TestReconfigureToNoneClearsMaterial guards the live switch from a
+// cert-bearing mode to none: the cached PEM must be dropped, otherwise the
+// kernel keeps receiving a certificate the operator just disabled.
+func TestReconfigureToNoneClearsMaterial(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(config.CertConfig{CertMode: "self", Domain: "example.test", CertDir: dir})
+	if err := m.Start(context.Background()); err != nil {
+		t.Fatalf("start self-signed: %v", err)
+	}
+	if !m.HasCert() {
+		t.Fatal("expected self-signed material before reconfigure")
+	}
+
+	changed, err := m.Reconfigure(context.Background(), config.CertConfig{CertMode: "none"})
+	if err != nil {
+		t.Fatalf("reconfigure to none: %v", err)
+	}
+	if !changed {
+		t.Error("expected Reconfigure to report a material change")
+	}
+	if m.HasCert() {
+		t.Error("certificate material must be cleared when mode switches to none")
+	}
+}
+
 // TestACMEFingerprint covers the config-equality logic that decides whether
 // Reconfigure must tear down a running certmagic instance.
 func TestACMEFingerprint(t *testing.T) {

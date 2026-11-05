@@ -268,6 +268,14 @@ func (m *Manager) Start(ctx context.Context) error {
 
 	switch mode {
 	case "none", "":
+		// Switching from a cert-bearing mode to none must drop the cached
+		// material, otherwise the kernel keeps receiving a certificate the
+		// operator just disabled (and REALITY listeners then fail with
+		// "security modes are mutually exclusive").
+		if m.mat.Load() != nil {
+			m.mat.Store(nil)
+			nlog.Core().Info("cert: mode none, cleared cached certificate material")
+		}
 		return nil
 	case "file":
 		return m.startFile()
