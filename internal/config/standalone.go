@@ -1,6 +1,10 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // StandaloneConfig describes a locally-managed node that runs without panel
 // handshake, polling, reporting, or WebSocket sync.
@@ -16,7 +20,7 @@ type StandaloneNodeConfig struct {
 	Protocol string `yaml:"protocol"`
 	ListenIP string `yaml:"listen_ip,omitempty"`
 
-	ServerPort int    `yaml:"server_port"`
+	ServerPort string `yaml:"server_port"`
 	Network    string `yaml:"network,omitempty"`
 
 	NetworkSettings  map[string]any              `yaml:"network_settings,omitempty"`
@@ -108,6 +112,38 @@ func (c *Config) IsStandalone() bool {
 	return c.Standalone != nil && c.Standalone.Enabled
 }
 
+func validatePortSpec(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fmt.Errorf("is required")
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '/'
+	})
+	if len(parts) == 0 {
+		return fmt.Errorf("is invalid")
+	}
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return fmt.Errorf("contains an empty segment in %q", raw)
+		}
+		if startStr, endStr, ok := strings.Cut(part, "-"); ok {
+			start, err1 := strconv.Atoi(strings.TrimSpace(startStr))
+			end, err2 := strconv.Atoi(strings.TrimSpace(endStr))
+			if err1 != nil || err2 != nil || start < 1 || end > 65535 || start > end {
+				return fmt.Errorf("has invalid range %q (expected 1-65535)", part)
+			}
+			continue
+		}
+		port, err := strconv.Atoi(part)
+		if err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("must be between 1 and 65535 (got %q)", part)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateStandalone() error {
 	if c.Standalone == nil {
 		return fmt.Errorf("standalone config is required when standalone mode is enabled")
@@ -120,8 +156,8 @@ func (c *Config) validateStandalone() error {
 	if node.Protocol == "" {
 		return fmt.Errorf("standalone.node.protocol is required")
 	}
-	if node.ServerPort <= 0 || node.ServerPort > 65535 {
-		return fmt.Errorf("standalone.node.server_port must be between 1 and 65535")
+	if err := validatePortSpec(node.ServerPort); err != nil {
+		return fmt.Errorf("standalone.node.server_port %w", err)
 	}
 	if node.TLS < 0 || node.TLS > 2 {
 		return fmt.Errorf("standalone.node.tls must be 0 (off), 1 (tls), or 2 (reality)")

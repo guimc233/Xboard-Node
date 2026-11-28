@@ -24,6 +24,31 @@ func (s *StringOrArray) UnmarshalJSON(data []byte) error {
 	return fmt.Errorf("StringOrArray: expected string or []string, got %s", string(data))
 }
 
+// PortSpec is a listener port specification that can unmarshal from either a
+// JSON number (e.g. 443) or a JSON string (e.g. "401-429" or "401-429,8443").
+type PortSpec string
+
+func (p *PortSpec) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*p = ""
+		return nil
+	}
+	var str string
+	if err := json.Unmarshal(data, &str); err == nil {
+		*p = PortSpec(strings.TrimSpace(str))
+		return nil
+	}
+	var num json.Number
+	if err := json.Unmarshal(data, &num); err == nil {
+		if _, err := num.Int64(); err == nil {
+			*p = PortSpec(num.String())
+			return nil
+		}
+	}
+	return fmt.Errorf("PortSpec: expected port number or string, got %s", string(data))
+}
+
 // HandshakeResponse is the response from POST /api/v2/server/handshake
 type HandshakeResponse struct {
 	WebSocket WSConfig `json:"websocket"`
@@ -94,7 +119,7 @@ type NodeConfig struct {
 	NodeID          int                    `json:"node_id,omitempty"`
 	Protocol        string                 `json:"protocol"`
 	ListenIP        string                 `json:"listen_ip"`
-	ServerPort      int                    `json:"server_port"`
+	ServerPort      PortSpec               `json:"server_port"`
 	Network         string                 `json:"network"`
 	NetworkSettings map[string]interface{} `json:"networkSettings"`
 	BaseConfig      BaseConfig             `json:"base_config"`

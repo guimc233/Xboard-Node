@@ -14,7 +14,7 @@ func TestNodeSpecFromStandalone(t *testing.T) {
 			Node: config.StandaloneNodeConfig{
 				Protocol:            "vless",
 				ListenIP:            "::",
-				ServerPort:          8443,
+				ServerPort:          "8443",
 				Network:             "ws",
 				NetworkSettings:     map[string]any{"path": "/ws"},
 				TLS:                 1,
@@ -31,7 +31,7 @@ func TestNodeSpecFromStandalone(t *testing.T) {
 
 	nc := NodeSpecFromStandalone(cfg)
 	users := UserSpecsFromStandalone(cfg)
-	if nc.Protocol != "vless" || nc.ServerPort != 8443 {
+	if nc.Protocol != "vless" || nc.ServerPort != "8443" {
 		t.Fatalf("unexpected node spec: %#v", nc)
 	}
 	if nc.NetworkSettings["path"] != "/ws" {

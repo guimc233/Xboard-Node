@@ -80,8 +80,8 @@ func SetDefault(prefix string) {
 }
 
 // ForNode returns a NodeLog for the given protocol and port.
-func ForNode(protocol string, port int) *NodeLog {
-	key := fmt.Sprintf("%s:%d", normalizeProto(protocol), port)
+func ForNode(protocol string, port string) *NodeLog {
+	key := fmt.Sprintf("%s:%s", normalizeProto(protocol), port)
 	mu.RLock()
 	if nl, ok := nodeLoggers[key]; ok {
 		mu.RUnlock()

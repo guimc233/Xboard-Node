@@ -11,7 +11,7 @@ import (
 func TestNodeSpecFromPanelValidated(t *testing.T) {
 	t.Run("promote legacy flat Shadowsocks outbound for both kernels", func(t *testing.T) {
 		node, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
-			Protocol: "tuic", ServerPort: 8443,
+			Protocol: "tuic", ServerPort: "8443",
 			CustomOutbounds: []panel.OutboundConfig{{
 				Tag: "awssg", Protocol: "shadowsocks",
 				Settings: map[string]any{"address": "13.228.73.171", "port": 8388, "method": "chacha20-ietf-poly1305", "password": "secret"},
@@ -31,7 +31,7 @@ func TestNodeSpecFromPanelValidated(t *testing.T) {
 
 	t.Run("accept normalized templates and route profiles", func(t *testing.T) {
 		node, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
-			Protocol: "vless", TLS: 2, ServerPort: 443, ConfigVersion: 7,
+			Protocol: "vless", TLS: 2, ServerPort: "443", ConfigVersion: 7,
 			Mihomo: &panel.MihomoConfig{UsersShape: MihomoUsersArrayUUID},
 			OutboundTemplates: []panel.OutboundConfig{{
 				Tag: "proxy", Protocol: "socks5", Settings: map[string]any{"server": "2.2.2.2", "server_port": 1080},
@@ -48,7 +48,7 @@ func TestNodeSpecFromPanelValidated(t *testing.T) {
 
 	t.Run("accept VLESS route profiles with a user list", func(t *testing.T) {
 		_, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
-			Protocol: "vless", TLS: 1, ServerPort: 443,
+			Protocol: "vless", TLS: 1, ServerPort: "443",
 			Mihomo:        &panel.MihomoConfig{UsersShape: MihomoUsersArrayUUID},
 			RouteProfiles: []panel.RouteProfile{{ID: "profile-1", OutboundTag: "direct"}},
 		}, config.KernelConfig{Type: "mihomo"})
@@ -62,7 +62,7 @@ func TestNodeSpecFromPanelValidated(t *testing.T) {
 		// users list. That is not fatal: the generator logs the profiles it
 		// cannot dispatch instead of taking the node down.
 		_, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
-			Protocol: "shadowsocks", ServerPort: 8388,
+			Protocol: "shadowsocks", ServerPort: "8388",
 			OutboundTemplates: []panel.OutboundConfig{{
 				Tag: "hinet", Protocol: "vless", Settings: map[string]any{
 					"server": "hinet.example", "server_port": 10086,
@@ -79,7 +79,7 @@ func TestNodeSpecFromPanelValidated(t *testing.T) {
 	t.Run("valid custom outbounds and route targets", func(t *testing.T) {
 		node, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
 			Protocol:   "shadowsocks",
-			ServerPort: 8388,
+			ServerPort: "8388",
 			CustomOutbounds: []panel.OutboundConfig{
 				{Tag: "warp", Protocol: "wireguard", Settings: map[string]any{"server": "1.1.1.1", "server_port": 2408, "private_key": "pk"}},
 				{Tag: "proxy", Protocol: "socks", ProxyTag: "warp", Settings: map[string]any{"server": "2.2.2.2", "server_port": 1080}},
@@ -100,7 +100,7 @@ func TestNodeSpecFromPanelValidated(t *testing.T) {
 	t.Run("invalid custom outbounds", func(t *testing.T) {
 		_, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
 			Protocol:   "shadowsocks",
-			ServerPort: 8388,
+			ServerPort: "8388",
 			CustomOutbounds: []panel.OutboundConfig{{
 				Tag: "proxy", Protocol: "socks", ProxyTag: "missing", Settings: map[string]any{"server": "2.2.2.2", "server_port": 1080},
 			}},
@@ -116,7 +116,7 @@ func TestNodeSpecFromPanelValidated(t *testing.T) {
 	t.Run("reject unsupported protocol for kernel", func(t *testing.T) {
 		_, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
 			Protocol:   "shadowsocks",
-			ServerPort: 8388,
+			ServerPort: "8388",
 			CustomOutbounds: []panel.OutboundConfig{{
 				Tag: "ovpn", Protocol: "openvpn", Settings: map[string]any{"server": "2.2.2.2", "server_port": 1194},
 			}},
@@ -132,7 +132,7 @@ func TestNodeSpecFromPanelValidated(t *testing.T) {
 	t.Run("reject unknown route target", func(t *testing.T) {
 		_, err := NodeSpecFromPanelValidated(&panel.NodeConfig{
 			Protocol:   "shadowsocks",
-			ServerPort: 8388,
+			ServerPort: "8388",
 			CustomOutbounds: []panel.OutboundConfig{{
 				Tag: "warp", Protocol: "wireguard", Settings: map[string]any{"server": "1.1.1.1", "server_port": 2408, "private_key": "pk"},
 			}},

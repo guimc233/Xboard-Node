@@ -165,7 +165,7 @@ func NodeSpecFromPanel(nc *panel.NodeConfig) *NodeSpec {
 	return &NodeSpec{
 		Protocol:            nc.Protocol,
 		ListenIP:            nc.ListenIP,
-		ServerPort:          nc.ServerPort,
+		ServerPort:          strings.TrimSpace(string(nc.ServerPort)),
 		Network:             nc.Network,
 		NetworkSettings:     cloneAnyMap(nc.NetworkSettings),
 		Routes:              routes,
@@ -358,7 +358,7 @@ func (n *NodeSpec) ToPanel() *panel.NodeConfig {
 	return &panel.NodeConfig{
 		Protocol:            n.Protocol,
 		ListenIP:            n.ListenIP,
-		ServerPort:          n.ServerPort,
+		ServerPort:          panel.PortSpec(n.ServerPort),
 		Network:             n.Network,
 		NetworkSettings:     cloneAnyMap(n.NetworkSettings),
 		Routes:              routes,

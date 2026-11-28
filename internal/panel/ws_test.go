@@ -63,7 +63,7 @@ func fakeWSServer(t *testing.T, events []wsMessage) *httptest.Server {
 
 func TestWSClient_ConnectAndReceiveDataEvents(t *testing.T) {
 	configPayload := syncConfigPayload{
-		Config:    NodeConfig{Protocol: "vless", ServerPort: 443},
+		Config:    NodeConfig{Protocol: "vless", ServerPort: "443"},
 		Timestamp: 1234,
 	}
 	usersPayload := syncUsersPayload{
@@ -130,8 +130,8 @@ func TestWSClient_ConnectAndReceiveDataEvents(t *testing.T) {
 	if received[0].Config.Protocol != "vless" {
 		t.Errorf("config.Protocol = %q, want %q", received[0].Config.Protocol, "vless")
 	}
-	if received[0].Config.ServerPort != 443 {
-		t.Errorf("config.ServerPort = %d, want 443", received[0].Config.ServerPort)
+	if received[0].Config.ServerPort != "443" {
+		t.Errorf("config.ServerPort = %q, want %q", received[0].Config.ServerPort, "443")
 	}
 
 	// Verify users event

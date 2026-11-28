@@ -1,6 +1,10 @@
 package model
 
-import "github.com/cedar2025/xboard-node/internal/config"
+import (
+	"strings"
+
+	"github.com/cedar2025/xboard-node/internal/config"
+)
 
 func NodeSpecFromStandalone(cfg *config.Config) *NodeSpec {
 	sc := cfg.Standalone
@@ -59,7 +63,7 @@ func NodeSpecFromStandalone(cfg *config.Config) *NodeSpec {
 	return &NodeSpec{
 		Protocol:            sc.Node.Protocol,
 		ListenIP:            sc.Node.ListenIP,
-		ServerPort:          sc.Node.ServerPort,
+		ServerPort:          strings.TrimSpace(sc.Node.ServerPort),
 		Network:             sc.Node.Network,
 		NetworkSettings:     cloneAnyMap(sc.Node.NetworkSettings),
 		Routes:              routes,

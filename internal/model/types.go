@@ -5,7 +5,7 @@ import "github.com/cedar2025/xboard-node/internal/config"
 type NodeSpec struct {
 	Protocol        string
 	ListenIP        string
-	ServerPort      int
+	ServerPort      string
 	Network         string
 	NetworkSettings map[string]any
 	Routes          []RouteRule

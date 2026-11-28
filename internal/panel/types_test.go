@@ -50,6 +50,41 @@ func TestStringOrArray_UnmarshalNull(t *testing.T) {
 	}
 }
 
+func TestPortSpec_Unmarshal(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    PortSpec
+		wantErr bool
+	}{
+		{name: "number", input: `443`, want: "443"},
+		{name: "string single", input: `"8443"`, want: "8443"},
+		{name: "range", input: `"401-429"`, want: "401-429"},
+		{name: "multi-port", input: `"401-429,8443"`, want: "401-429,8443"},
+		{name: "null", input: `null`, want: ""},
+		{name: "invalid bool", input: `true`, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got PortSpec
+			err := json.Unmarshal([]byte(tc.input), &got)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %s, got nil", tc.input)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error for %s: %v", tc.input, err)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNodeConfig_UnmarshalWithPaddingSchemeArray(t *testing.T) {
 	input := `{
 		"protocol": "anytls",
@@ -106,8 +141,8 @@ func TestNodeConfig_UnmarshalFullPanelResponse(t *testing.T) {
 	if nc.Protocol != "shadowsocks" {
 		t.Errorf("protocol: got %q", nc.Protocol)
 	}
-	if nc.ServerPort != 111 {
-		t.Errorf("server_port: got %d", nc.ServerPort)
+	if nc.ServerPort != "111" {
+		t.Errorf("server_port: got %q", nc.ServerPort)
 	}
 	if nc.Cipher != "aes-128-gcm" {
 		t.Errorf("cipher: got %q", nc.Cipher)

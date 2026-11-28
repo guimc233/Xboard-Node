@@ -44,7 +44,7 @@ func TestTranslateWSEventRejectsInvalidCustomOutbounds(t *testing.T) {
 		Type: panelapi.WSEventSyncConfig,
 		Config: &panelapi.NodeConfig{
 			Protocol:   "shadowsocks",
-			ServerPort: 8388,
+			ServerPort: "8388",
 			CustomOutbounds: []panelapi.OutboundConfig{
 				{Tag: "proxy", Protocol: "socks", ProxyTag: "missing", Settings: map[string]any{"server": "2.2.2.2", "server_port": 1080}},
 			},
@@ -80,7 +80,7 @@ func TestTranslateWSEventRejectsUnsupportedProtocolForKernel(t *testing.T) {
 		Type: panelapi.WSEventSyncConfig,
 		Config: &panelapi.NodeConfig{
 			Protocol:   "shadowsocks",
-			ServerPort: 8388,
+			ServerPort: "8388",
 			CustomOutbounds: []panelapi.OutboundConfig{
 				{Tag: "ovpn", Protocol: "openvpn", Settings: map[string]any{"server": "2.2.2.2", "server_port": 1194}},
 			},

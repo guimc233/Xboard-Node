@@ -300,8 +300,8 @@ cert:
 	if cfg.Standalone.Node.Protocol != "vless" {
 		t.Errorf("standalone.node.protocol: got %q", cfg.Standalone.Node.Protocol)
 	}
-	if cfg.Standalone.Node.ServerPort != 8443 {
-		t.Errorf("standalone.node.server_port: got %d", cfg.Standalone.Node.ServerPort)
+	if cfg.Standalone.Node.ServerPort != "8443" {
+		t.Errorf("standalone.node.server_port: got %q", cfg.Standalone.Node.ServerPort)
 	}
 	if len(cfg.Standalone.Users) != 1 {
 		t.Fatalf("standalone.users: got %d", len(cfg.Standalone.Users))
@@ -324,6 +324,19 @@ kernel:
 	_, err := Load(path)
 	if err == nil {
 		t.Fatal("expected error for standalone mode without users")
+	}
+}
+
+func TestValidatePortSpec(t *testing.T) {
+	for _, valid := range []string{"443", "401-429", "401-429,8443", "401-429/8443"} {
+		if err := validatePortSpec(valid); err != nil {
+			t.Errorf("validatePortSpec(%q) unexpected error: %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{"", "0", "65536", "500-400", "401-", "abc"} {
+		if err := validatePortSpec(invalid); err == nil {
+			t.Errorf("validatePortSpec(%q) expected error, got nil", invalid)
+		}
 	}
 }
 

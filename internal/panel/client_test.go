@@ -33,7 +33,7 @@ func TestGetConfig_Success(t *testing.T) {
 		w.Header().Set("ETag", `"etag-1"`)
 		json.NewEncoder(w).Encode(NodeConfig{
 			Protocol:   "shadowsocks",
-			ServerPort: 111,
+			ServerPort: "111",
 			Cipher:     "aes-128-gcm",
 		})
 	})
@@ -49,8 +49,24 @@ func TestGetConfig_Success(t *testing.T) {
 	if cfg.Protocol != "shadowsocks" {
 		t.Errorf("protocol: got %q", cfg.Protocol)
 	}
-	if cfg.ServerPort != 111 {
-		t.Errorf("server_port: got %d", cfg.ServerPort)
+	if cfg.ServerPort != "111" {
+		t.Errorf("server_port: got %q", cfg.ServerPort)
+	}
+}
+
+func TestGetConfig_PortRange(t *testing.T) {
+	ts, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"protocol":"hysteria2","server_port":"401-429,8443"}`))
+	})
+	defer ts.Close()
+
+	cfg, err := client.GetConfig()
+	if err != nil {
+		t.Fatalf("GetConfig: %v", err)
+	}
+	if cfg.ServerPort != "401-429,8443" {
+		t.Errorf("server_port: got %q, want %q", cfg.ServerPort, "401-429,8443")
 	}
 }
 
