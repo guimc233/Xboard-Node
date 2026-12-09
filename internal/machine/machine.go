@@ -56,6 +56,8 @@ type Orchestrator struct {
 
 	pullInterval time.Duration
 	pushInterval time.Duration
+
+	kernelMu sync.Mutex
 }
 
 // New creates a machine orchestrator from the given config.
@@ -91,6 +93,9 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 	o.tryStartWS(ctx)
 
 	// Start initial nodes.
+	if nodesResp.KernelBinary != nil {
+		o.handleKernelUpdate(ctx, nodesResp.KernelBinary)
+	}
 	for _, n := range nodesResp.Nodes {
 		o.startNode(ctx, n)
 	}
@@ -263,6 +268,47 @@ func (o *Orchestrator) rediscover(ctx context.Context) {
 		o.startNode(ctx, n) // no-op if already running
 	}
 	o.handleUpdate(nodesResp.Update)
+	if nodesResp.KernelBinary != nil {
+		go o.handleKernelUpdate(ctx, nodesResp.KernelBinary)
+	}
+}
+
+// handleKernelUpdate downloads and atomically replaces the local mihomo binary
+// when directed by the panel (via WS command.update_kernel or periodic bootstrap),
+// then restarts all running node subprocesses so the new core takes effect immediately.
+func (o *Orchestrator) handleKernelUpdate(ctx context.Context, dir *panel.V3KernelDirective) {
+	if dir == nil {
+		return
+	}
+	o.kernelMu.Lock()
+	defer o.kernelMu.Unlock()
+
+	updated, err := o.client.SyncKernelBinary(ctx, dir)
+	if err != nil {
+		nlog.Core().Error("host mihomo binary sync failed", "version", dir.Version, "arch", dir.Arch, "error", err)
+		return
+	}
+	if !updated {
+		return
+	}
+
+	nlog.Core().Info("host mihomo binary applied, restarting managed node subprocesses", "version", dir.Version, "arch", dir.Arch)
+	o.restartAllNodes(ctx)
+	o.reportMachineStatus()
+}
+
+func (o *Orchestrator) restartAllNodes(ctx context.Context) {
+	o.mu.Lock()
+	ids := make([]int, 0, len(o.nodes))
+	for id := range o.nodes {
+		ids = append(ids, id)
+	}
+	o.mu.Unlock()
+
+	for _, id := range ids {
+		o.stopNode(id)
+	}
+	o.rediscover(ctx)
 }
 
 var safeUpdateVersion = regexp.MustCompile(`^(dev|v?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.-]+)?)$`)
@@ -398,6 +444,16 @@ func (o *Orchestrator) onWSEvent(event panel.WSEvent) {
 	if event.Type == panel.WSEventSyncNodes {
 		nlog.Core().Info("machine received sync.nodes, triggering immediate rediscovery")
 		go o.rediscover(o.runCtx)
+		return
+	}
+	if event.Type == panel.WSEventCommandUpdate {
+		nlog.Core().Info("machine received command.update, triggering immediate agent upgrade")
+		go o.handleUpdate(event.Update)
+		return
+	}
+	if event.Type == panel.WSEventCommandUpdateKernel {
+		nlog.Core().Info("machine received command.update_kernel, syncing host mihomo binary immediately")
+		go o.handleKernelUpdate(o.runCtx, event.KernelBinary)
 		return
 	}
 

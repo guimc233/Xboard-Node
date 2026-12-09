@@ -20,9 +20,11 @@ const (
 	WSEventSyncConfig    = "sync.config"
 	WSEventSyncUsers     = "sync.users"
 	WSEventSyncUserDelta = "sync.user.delta"
-	WSEventSyncDevices   = "sync.devices"   // panel → node: global device state
-	WSEventSyncNodes     = "sync.nodes"     // panel → machine: node list changed
-	WSEventReportDevices = "report.devices" // node → panel: report device snapshot
+	WSEventSyncDevices         = "sync.devices"          // panel → node: global device state
+	WSEventSyncNodes           = "sync.nodes"            // panel → machine: node list changed
+	WSEventReportDevices       = "report.devices"        // node → panel: report device snapshot
+	WSEventCommandUpdate       = "command.update"        // panel → machine: immediate agent self-upgrade
+	WSEventCommandUpdateKernel = "command.update_kernel" // panel → machine: immediate host mihomo binary sync
 )
 
 // WSEvent is a parsed data event delivered to the service layer.
@@ -39,6 +41,10 @@ type WSEvent struct {
 
 	// Machine node discovery fields (for sync.nodes)
 	Nodes []MachineNode
+
+	// Immediate remote control commands
+	Update       *MachineUpdate
+	KernelBinary *V3KernelDirective
 }
 
 // WSStatusChange notifies the service when WS connectivity changes.
@@ -348,7 +354,7 @@ func (w *WSClient) handleMessage(msg wsMessage) {
 	case WSEventSyncDevices:
 		w.handleDataEvent(msg)
 
-	case WSEventSyncNodes:
+	case WSEventSyncNodes, WSEventCommandUpdate, WSEventCommandUpdateKernel:
 		w.handleDataEvent(msg)
 
 	default:
@@ -439,6 +445,22 @@ func (w *WSClient) handleDataEvent(msg wsMessage) {
 			return
 		}
 		event.Nodes = p.Nodes
+
+	case WSEventCommandUpdate:
+		var u MachineUpdate
+		if err := json.Unmarshal(msg.Data, &u); err != nil {
+			nlog.Core().Warn("ws: cannot decode command.update", "error", err)
+			return
+		}
+		event.Update = &u
+
+	case WSEventCommandUpdateKernel:
+		var kb V3KernelDirective
+		if err := json.Unmarshal(msg.Data, &kb); err != nil {
+			nlog.Core().Warn("ws: cannot decode command.update_kernel", "error", err)
+			return
+		}
+		event.KernelBinary = &kb
 	}
 
 	w.onEvent(event)

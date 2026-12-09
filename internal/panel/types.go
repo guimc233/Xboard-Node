@@ -94,11 +94,12 @@ type MachineNode struct {
 	Name string `json:"name"`
 }
 
-// MachineNodesResponse is the response from GET /api/v2/server/machine/nodes.
+// MachineNodesResponse is the response from GET /api/v2/server/machine/nodes or v3 bootstrap.
 type MachineNodesResponse struct {
-	Nodes      []MachineNode     `json:"nodes"`
-	BaseConfig MachineBaseConfig `json:"base_config"`
-	Update     *MachineUpdate    `json:"update,omitempty"`
+	Nodes        []MachineNode      `json:"nodes"`
+	BaseConfig   MachineBaseConfig  `json:"base_config"`
+	Update       *MachineUpdate     `json:"update,omitempty"`
+	KernelBinary *V3KernelDirective `json:"kernel_binary,omitempty"`
 }
 
 // MachineUpdate is a fixed self-update request. It never carries a command.

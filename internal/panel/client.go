@@ -432,15 +432,17 @@ func (c *Client) GetMachineNodes() (*MachineNodesResponse, error) {
 	v3c := NewV3Client(c.baseURL, c.token, buildinfo.InstanceID)
 	hostname, _ := os.Hostname()
 	mihomoBin, _ := exec.LookPath("mihomo")
-	var mihomoSHA string
+	var mihomoSHA, mihomoVer string
 	if mihomoBin != "" {
 		mihomoSHA, _ = FileSHA256(mihomoBin)
+		mihomoVer = detectMihomoVersion(mihomoBin)
 	}
 	bs, err := v3c.Bootstrap(context.Background(), V3BootstrapRequest{
 		OS:            runtime.GOOS,
 		Arch:          runtime.GOARCH,
 		Hostname:      hostname,
 		AgentVersion:  buildinfo.Version,
+		MihomoVersion: mihomoVer,
 		MihomoSHA256:  mihomoSHA,
 		Capabilities:  buildinfo.Capabilities,
 	})
@@ -453,22 +455,12 @@ func (c *Client) GetMachineNodes() (*MachineNodesResponse, error) {
 		c.v3PullInt = bs.PullInterval
 		c.v3MetaMu.Unlock()
 
-		// If the host pushed a matching OS/Arch Mihomo binary, sync it in background.
-		if bs.KernelBinary != nil && mihomoBin != "" && !strings.EqualFold(bs.KernelBinary.SHA256, mihomoSHA) {
-			go func(dir *V3KernelDirective, target string) {
-				if err := v3c.SyncMihomoBinary(context.Background(), dir, target); err != nil {
-					nlog.Core().Warn("host mihomo binary sync failed", "error", err)
-				} else {
-					nlog.Core().Info("host mihomo binary updated", "version", dir.Version, "arch", dir.Arch)
-				}
-			}(bs.KernelBinary, mihomoBin)
-		}
-
 		out := &MachineNodesResponse{
 			BaseConfig: MachineBaseConfig{
 				PushInterval: bs.PushInterval,
 				PullInterval: bs.PullInterval,
 			},
+			KernelBinary: bs.KernelBinary,
 		}
 		for _, n := range bs.Nodes {
 			out.Nodes = append(out.Nodes, MachineNode{
@@ -509,23 +501,25 @@ func (c *Client) GetMachineNodes() (*MachineNodesResponse, error) {
 func (c *Client) ReportMachineStatus(kernelType string, cpu float64, mem, swap, disk [2]uint64, netIn, netOut float64) error {
 	if c.v3Mode.Load() {
 		mihomoBin, _ := exec.LookPath("mihomo")
-		var mihomoSHA string
+		var mihomoSHA, mihomoVer string
 		if mihomoBin != "" {
 			mihomoSHA, _ = FileSHA256(mihomoBin)
+			mihomoVer = detectMihomoVersion(mihomoBin)
 		}
 		v3c := NewV3Client(c.baseURL, c.token, buildinfo.InstanceID)
 		return v3c.doJSON(context.Background(), http.MethodPost, "/api/v3/agent/status", map[string]any{
-			"os":            runtime.GOOS,
-			"arch":          runtime.GOARCH,
-			"cpu":           cpu,
-			"mem_total":     mem[0],
-			"mem_used":      mem[1],
-			"disk_total":    disk[0],
-			"disk_used":     disk[1],
-			"net_rx_rate":   int64(netIn),
-			"net_tx_rate":   int64(netOut),
-			"agent_version": buildinfo.Version,
-			"mihomo_sha256": mihomoSHA,
+			"os":             runtime.GOOS,
+			"arch":           runtime.GOARCH,
+			"cpu":            cpu,
+			"mem_total":      mem[0],
+			"mem_used":       mem[1],
+			"disk_total":     disk[0],
+			"disk_used":      disk[1],
+			"net_rx_rate":    int64(netIn),
+			"net_tx_rate":    int64(netOut),
+			"agent_version":  buildinfo.Version,
+			"mihomo_version": mihomoVer,
+			"mihomo_sha256":  mihomoSHA,
 		}, nil)
 	}
 	payload := map[string]interface{}{
@@ -713,6 +707,40 @@ func drainAndClose(body io.ReadCloser) {
 type APIMetrics struct {
 	Success uint64
 	Failure uint64
+}
+
+// SyncKernelBinary downloads and atomically replaces the local mihomo binary if SHA256 differs.
+// Returns (updated=true, nil) when a new binary was installed and node subprocesses should restart.
+func (c *Client) SyncKernelBinary(ctx context.Context, dir *V3KernelDirective) (bool, error) {
+	if dir == nil {
+		return false, nil
+	}
+	target, err := exec.LookPath("mihomo")
+	if err != nil || target == "" {
+		target = "/usr/local/bin/mihomo"
+	}
+	if curSHA, err := FileSHA256(target); err == nil && dir.SHA256 != "" && strings.EqualFold(curSHA, dir.SHA256) {
+		return false, nil
+	}
+	v3c := NewV3Client(c.baseURL, c.token, buildinfo.InstanceID)
+	if err := v3c.SyncMihomoBinary(ctx, dir, target); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func detectMihomoVersion(binPath string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, binPath, "-v").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+	if len(line) > 64 {
+		line = line[:64]
+	}
+	return line
 }
 
 // SnapshotMetrics returns a snapshot of API metrics.
