@@ -2,12 +2,16 @@ package panel
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +43,13 @@ type Client struct {
 
 	configETag string
 	userETag   string
+
+	v3Mode       atomic.Bool
+	v3WSURL      string
+	v3WSEnabled  bool
+	v3PushInt    int
+	v3PullInt    int
+	v3MetaMu     sync.RWMutex
 
 	apiSuccess atomic.Uint64
 	apiFailure atomic.Uint64
@@ -77,7 +88,7 @@ func NewClient(cfg config.PanelConfig) *Client {
 // ForNode returns a new client bound to a specific node_id, sharing the
 // same base URL, auth and HTTP transport. ETags and metric counters start fresh.
 func (c *Client) ForNode(nodeID int) *Client {
-	return &Client{
+	nc := &Client{
 		baseURL:    c.baseURL,
 		token:      c.token,
 		nodeID:     nodeID,
@@ -85,6 +96,14 @@ func (c *Client) ForNode(nodeID int) *Client {
 		machineID:  c.machineID,
 		httpClient: c.httpClient,
 	}
+	nc.v3Mode.Store(c.v3Mode.Load())
+	c.v3MetaMu.RLock()
+	nc.v3WSURL = c.v3WSURL
+	nc.v3WSEnabled = c.v3WSEnabled
+	nc.v3PushInt = c.v3PushInt
+	nc.v3PullInt = c.v3PullInt
+	c.v3MetaMu.RUnlock()
+	return nc
 }
 
 // ResetConfigETag clears the cached config ETag so the next GetConfig call
@@ -95,7 +114,23 @@ func (c *Client) ResetConfigETag() {
 }
 
 // Handshake calls the new v2 API to get WS config + initial data in one shot.
+// In v3 mode, returns the WS metadata already negotiated during Bootstrap.
 func (c *Client) Handshake() (*HandshakeResponse, error) {
+	if c.v3Mode.Load() {
+		c.v3MetaMu.RLock()
+		hs := &HandshakeResponse{
+			WebSocket: WSConfig{
+				Enabled: c.v3WSEnabled,
+				WSURL:   c.v3WSURL,
+			},
+			Settings: Settings{
+				PushInterval: c.v3PushInt,
+				PullInterval: c.v3PullInt,
+			},
+		}
+		c.v3MetaMu.RUnlock()
+		return hs, nil
+	}
 	resp, err := c.doRequest("POST", "/api/v2/server/handshake", nil, "")
 	if err != nil {
 		return nil, fmt.Errorf("handshake: %w", err)
@@ -122,6 +157,45 @@ func (c *Client) Report(meta ReportMetadata, traffic map[int][2]int64, profileTr
 	cpu float64, mem, swap, disk [2]uint64,
 	metrics map[string]interface{},
 ) error {
+	if c.v3Mode.Load() {
+		type v3Traffic struct {
+			UserID         uint  `json:"user_id"`
+			RouteProfileID uint  `json:"route_profile_id,omitempty"`
+			U              int64 `json:"u"`
+			D              int64 `json:"d"`
+		}
+		var entries []v3Traffic
+		for uid, td := range traffic {
+			entries = append(entries, v3Traffic{UserID: uint(uid), U: td[0], D: td[1]})
+		}
+		for key, td := range profileTraffic {
+			parts := strings.Split(key, ":")
+			if len(parts) == 2 {
+				uid, _ := strconv.Atoi(parts[0])
+				pid, _ := strconv.Atoi(parts[1])
+				if uid > 0 {
+					entries = append(entries, v3Traffic{UserID: uint(uid), RouteProfileID: uint(pid), U: td[0], D: td[1]})
+				}
+			}
+		}
+		aliveMap := make(map[uint][]string, len(alive))
+		onlineUsers := 0
+		for uid, ips := range alive {
+			aliveMap[uint(uid)] = ips
+			if len(ips) > 0 {
+				onlineUsers++
+			}
+		}
+		v3c := NewV3Client(c.baseURL, c.token, buildinfo.InstanceID)
+		return v3c.doJSON(context.Background(), http.MethodPost, "/api/v3/agent/report", map[string]any{
+			"node_id":        c.nodeID,
+			"config_version": meta.ConfigVersion,
+			"config_error":   meta.ConfigError,
+			"online_users":   onlineUsers,
+			"traffic":        entries,
+			"alive":          aliveMap,
+		}, nil)
+	}
 	payload := map[string]interface{}{
 		"report_id":         meta.ReportID,
 		"sequence":          meta.Sequence,
@@ -225,8 +299,10 @@ func decodeWeakRaw(input map[string]interface{}, output interface{}) error {
 }
 
 // configPath returns the API path for config fetching.
-// Machine mode uses the v2 endpoint; legacy mode uses the v1 UniProxy endpoint.
 func (c *Client) configPath() string {
+	if c.v3Mode.Load() {
+		return fmt.Sprintf("/api/v3/agent/nodes/%d/config", c.nodeID)
+	}
 	if c.machineID > 0 {
 		return "/api/v2/server/config"
 	}
@@ -235,6 +311,9 @@ func (c *Client) configPath() string {
 
 // userPath returns the API path for user fetching.
 func (c *Client) userPath() string {
+	if c.v3Mode.Load() {
+		return fmt.Sprintf("/api/v3/agent/nodes/%d/users", c.nodeID)
+	}
 	if c.machineID > 0 {
 		return "/api/v2/server/user"
 	}
@@ -348,7 +427,65 @@ func (c *Client) ResetETags() {
 }
 
 // GetMachineNodes fetches the list of active nodes bound to this machine.
+// Automatically probes the new Go Xboard v3 bootstrap endpoint first, falling back to v2 if unavailable.
 func (c *Client) GetMachineNodes() (*MachineNodesResponse, error) {
+	v3c := NewV3Client(c.baseURL, c.token, buildinfo.InstanceID)
+	hostname, _ := os.Hostname()
+	mihomoBin, _ := exec.LookPath("mihomo")
+	var mihomoSHA string
+	if mihomoBin != "" {
+		mihomoSHA, _ = FileSHA256(mihomoBin)
+	}
+	bs, err := v3c.Bootstrap(context.Background(), V3BootstrapRequest{
+		OS:            runtime.GOOS,
+		Arch:          runtime.GOARCH,
+		Hostname:      hostname,
+		AgentVersion:  buildinfo.Version,
+		MihomoSHA256:  mihomoSHA,
+		Capabilities:  buildinfo.Capabilities,
+	})
+	if err == nil && bs != nil {
+		c.v3Mode.Store(true)
+		c.v3MetaMu.Lock()
+		c.v3WSURL = bs.WSURL
+		c.v3WSEnabled = bs.WSEnabled
+		c.v3PushInt = bs.PushInterval
+		c.v3PullInt = bs.PullInterval
+		c.v3MetaMu.Unlock()
+
+		// If the host pushed a matching OS/Arch Mihomo binary, sync it in background.
+		if bs.KernelBinary != nil && mihomoBin != "" && !strings.EqualFold(bs.KernelBinary.SHA256, mihomoSHA) {
+			go func(dir *V3KernelDirective, target string) {
+				if err := v3c.SyncMihomoBinary(context.Background(), dir, target); err != nil {
+					nlog.Core().Warn("host mihomo binary sync failed", "error", err)
+				} else {
+					nlog.Core().Info("host mihomo binary updated", "version", dir.Version, "arch", dir.Arch)
+				}
+			}(bs.KernelBinary, mihomoBin)
+		}
+
+		out := &MachineNodesResponse{
+			BaseConfig: MachineBaseConfig{
+				PushInterval: bs.PushInterval,
+				PullInterval: bs.PullInterval,
+			},
+		}
+		for _, n := range bs.Nodes {
+			out.Nodes = append(out.Nodes, MachineNode{
+				ID:   int(n.ID),
+				Type: n.Protocol,
+				Name: n.Name,
+			})
+		}
+		if bs.Update != nil {
+			out.Update = &MachineUpdate{
+				RequestID: bs.Update.RequestID,
+				Version:   bs.Update.Version,
+			}
+		}
+		return out, nil
+	}
+
 	resp, err := c.doRequest("POST", "/api/v2/server/machine/nodes", nil, "")
 	if err != nil {
 		return nil, fmt.Errorf("get machine nodes: %w", err)
@@ -370,6 +507,27 @@ func (c *Client) GetMachineNodes() (*MachineNodesResponse, error) {
 // ReportMachineStatus sends machine-level load metrics to the panel.
 // netIn/netOut are bytes/sec; negative values mean "unavailable" (first sample).
 func (c *Client) ReportMachineStatus(kernelType string, cpu float64, mem, swap, disk [2]uint64, netIn, netOut float64) error {
+	if c.v3Mode.Load() {
+		mihomoBin, _ := exec.LookPath("mihomo")
+		var mihomoSHA string
+		if mihomoBin != "" {
+			mihomoSHA, _ = FileSHA256(mihomoBin)
+		}
+		v3c := NewV3Client(c.baseURL, c.token, buildinfo.InstanceID)
+		return v3c.doJSON(context.Background(), http.MethodPost, "/api/v3/agent/status", map[string]any{
+			"os":            runtime.GOOS,
+			"arch":          runtime.GOARCH,
+			"cpu":           cpu,
+			"mem_total":     mem[0],
+			"mem_used":      mem[1],
+			"disk_total":    disk[0],
+			"disk_used":     disk[1],
+			"net_rx_rate":   int64(netIn),
+			"net_tx_rate":   int64(netOut),
+			"agent_version": buildinfo.Version,
+			"mihomo_sha256": mihomoSHA,
+		}, nil)
+	}
 	payload := map[string]interface{}{
 		"cpu":               cpu,
 		"mem":               map[string]interface{}{"total": mem[0], "used": mem[1]},
@@ -388,10 +546,14 @@ func (c *Client) ReportMachineStatus(kernelType string, cpu float64, mem, swap, 
 
 // ClaimMachineUpdate atomically claims a pending fixed self-update request.
 func (c *Client) ClaimMachineUpdate(requestID string) (bool, error) {
+	path := "/api/v2/server/machine/update/claim"
+	if c.v3Mode.Load() {
+		path = "/api/v3/agent/update/claim"
+	}
 	var response struct {
 		Accepted bool `json:"accepted"`
 	}
-	if err := c.postJSONDecode("/api/v2/server/machine/update/claim", map[string]interface{}{
+	if err := c.postJSONDecode(path, map[string]interface{}{
 		"request_id": requestID,
 	}, &response); err != nil {
 		return false, err
@@ -402,7 +564,11 @@ func (c *Client) ClaimMachineUpdate(requestID string) (bool, error) {
 // FinishMachineUpdate records a launch failure (success is detected after the
 // service restarts with a new process instance ID).
 func (c *Client) FinishMachineUpdate(requestID, status, message string) error {
-	return c.postJSON("/api/v2/server/machine/update/finish", map[string]interface{}{
+	path := "/api/v2/server/machine/update/finish"
+	if c.v3Mode.Load() {
+		path = "/api/v3/agent/update/finish"
+	}
+	return c.postJSON(path, map[string]interface{}{
 		"request_id": requestID,
 		"status":     status,
 		"message":    message,
@@ -510,6 +676,10 @@ func (c *Client) doRequest(method, path string, body []byte, ifNoneMatch string)
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if c.v3Mode.Load() {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		req.Header.Set("X-Agent-Instance-ID", buildinfo.InstanceID)
+	}
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
