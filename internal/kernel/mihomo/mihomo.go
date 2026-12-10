@@ -87,8 +87,8 @@ func (m *Mihomo) Name() string { return "mihomo" }
 // subscription-capable mihomo listener.
 func (m *Mihomo) Protocols() []string {
 	return []string{
-		"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic",
-		"anytls", "snell", "mieru", "sudoku", "shadowquic", "trusttunnel",
+		"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "hysteria2-realm", "tuic",
+		"anytls", "snell", "mieru", "namiko", "umiki", "sudoku", "shadowquic", "trusttunnel",
 		"socks", "mixed", "http",
 	}
 }

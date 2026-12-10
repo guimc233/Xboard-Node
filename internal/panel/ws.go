@@ -439,12 +439,14 @@ func (w *WSClient) handleDataEvent(msg wsMessage) {
 
 	case WSEventSyncNodes:
 		nlog.Core().Info("ws sync nodes event received (machine node list changed)")
-		var p syncNodesPayload
-		if err := decodeData(msg.Data, &p); err != nil {
-			nlog.Core().Warn("ws: cannot decode nodes payload", "error", err)
-			return
+		if len(msg.Data) > 0 && string(msg.Data) != "null" && string(msg.Data) != "{}" {
+			var p syncNodesPayload
+			if err := decodeData(msg.Data, &p); err != nil {
+				nlog.Core().Warn("ws: cannot decode nodes payload", "error", err)
+				return
+			}
+			event.Nodes = p.Nodes
 		}
-		event.Nodes = p.Nodes
 
 	case WSEventCommandUpdate:
 		var u MachineUpdate

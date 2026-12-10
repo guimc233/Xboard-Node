@@ -1229,7 +1229,9 @@ func validateNodeRuntime(cfg *config.Config, kcfgSupported []string, spec *model
 	if spec == nil {
 		return fmt.Errorf("node spec is nil")
 	}
-	if !containsString(kcfgSupported, spec.Protocol) {
+	// When the panel supplies a native Mihomo listener block, let `mihomo -t`
+	// validate custom/modded protocols instead of rejecting them on a static list.
+	if !(spec.Mihomo != nil && len(spec.Mihomo.Listeners) > 0) && !containsString(kcfgSupported, spec.Protocol) {
 		return fmt.Errorf("protocol %q is not supported by kernel %q", spec.Protocol, cfg.Kernel.Type)
 	}
 	if err := validateTLSRequirements(spec, tls, cfgKernelType(cfg)); err != nil {
