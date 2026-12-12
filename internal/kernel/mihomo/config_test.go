@@ -358,3 +358,23 @@ func TestBuildConfigNeverEmitsAnInvalidLogLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildConfigMovesVlessFlowToUsers(t *testing.T) {
+	spec := testSpec(model.MihomoUsersArrayUUID)
+	spec.Mihomo.Listeners[0]["flow"] = "xtls-rprx-vision"
+
+	doc, err := BuildConfig(spec, testUsers(), kernel.TLSCert{}, Options{})
+	if err != nil {
+		t.Fatalf("BuildConfig: %v", err)
+	}
+	listeners := doc["listeners"].([]map[string]any)
+	if _, hasTopLevelFlow := listeners[0]["flow"]; hasTopLevelFlow {
+		t.Fatalf("top-level flow must be stripped from vless listener: %#v", listeners[0])
+	}
+	users := listeners[0]["users"].([]map[string]any)
+	for i, u := range users {
+		if u["flow"] != "xtls-rprx-vision" {
+			t.Errorf("user[%d] missing flow: %#v", i, u)
+		}
+	}
+}

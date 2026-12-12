@@ -192,7 +192,15 @@ func buildListeners(spec *model.NodeSpec, credentials []userCredential, tls kern
 			listener["private-key"] = string(tls.KeyPEM)
 		}
 
-		if shaped := shapeUsers(shape, credentials); shaped != nil {
+		userFlow := ""
+		if shape == model.MihomoUsersArrayUUID {
+			if rawFlow, ok := listener["flow"].(string); ok {
+				userFlow = strings.TrimSpace(rawFlow)
+				delete(listener, "flow")
+			}
+		}
+
+		if shaped := shapeUsers(shape, credentials, userFlow); shaped != nil {
 			listener["users"] = shaped
 		}
 
@@ -224,7 +232,7 @@ func hasRealityConfig(listener map[string]any) bool {
 // shapeUsers renders the container mihomo expects for the inbound type.
 // A nil result means the inbound authenticates with a single credential
 // (shadowsocks, snell) and must not carry a users list.
-func shapeUsers(shape string, credentials []userCredential) any {
+func shapeUsers(shape string, credentials []userCredential, flow string) any {
 	if shape == "" || len(credentials) == 0 {
 		return nil
 	}
@@ -245,7 +253,11 @@ func shapeUsers(shape string, credentials []userCredential) any {
 	case model.MihomoUsersArrayUUID:
 		out := make([]map[string]any, 0, len(credentials))
 		for _, entry := range credentials {
-			out = append(out, map[string]any{"username": entry.Username, "uuid": entry.Username})
+			item := map[string]any{"username": entry.Username, "uuid": entry.Username}
+			if flow != "" {
+				item["flow"] = flow
+			}
+			out = append(out, item)
 		}
 		return out
 	case model.MihomoUsersArrayPassword:
